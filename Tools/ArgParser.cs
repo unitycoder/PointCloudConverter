@@ -101,56 +101,89 @@ namespace PointCloudConverter
             if (args == null)
             {
                 args = SplitArgs(GetEscapedCommandLine()).Skip(1).ToArray();
+            }
 
-                // if only single arg, -config=filename.txt, then read file and split args
-                if (args.Length == 1 && args[0].ToLower().Contains("-config="))
+            // if only single arg, -config=filename.txt, then read file and split args
+            if (args.Length == 1 && args[0].StartsWith("-config=", StringComparison.OrdinalIgnoreCase))
+            {
+                var configFile = args[0].Substring("-config=".Length).Trim('"');
+                if (File.Exists(configFile) == true)
                 {
-                    var configFile = args[0].Split(argValueSeparator)[1];
-                    if (File.Exists(configFile) == true)
-                    {
-                        args = SplitArgs(File.ReadAllText(configFile).Trim()).Skip(1).ToArray();
-                    }
-                    else
-                    {
-                        importSettings.errors.Add("Config file not found: " + configFile);
-                    }
+                    var configText = File.ReadAllText(configFile).Trim();
+
+                    args = SplitArgs("LasConverter.exe " + configText).Skip(1).ToArray();
+                }
+                else
+                {
+                    importSettings.errors.Add("Config file not found: " + configFile);
                 }
             }
+
 
             // parse commandline arguments
             if (args != null && args.Length > 0)
             {
                 // folder backslash quote fix https://stackoverflow.com/a/9288040/5452781
-                var realArgs = args;
+
+                // Process formats first, followed by input and output paths.
+                var realArgs = args.OrderBy(arg =>
+                {
+                    var name = arg.Split(new[] { argValueSeparator }, 2)[0]
+                        .ToLowerInvariant();
+
+                    switch (name)
+                    {
+                        case "-importformat":
+                        case "-exportformat":
+                            return 0;
+
+                        case "-input":
+                            return 1;
+
+                        case "-output":
+                            return 2;
+
+                        default:
+                            return 3;
+                    }
+                }).ToArray();
 
                 for (int i = 0; i < realArgs.Length; i++)
                 {
-                    var cmds = realArgs[i].ToLower().Split(argValueSeparator);
+                    var cmds = realArgs[i].Split(new[] { argValueSeparator }, 2);
+                    var cmd = cmds[0].ToLowerInvariant();
 
-                    // FIXME cannot use contains, it could be in folder or filename
-                    if (cmds[0].Contains("?") || cmds[0].ToLower().Contains("help"))
+                    switch (cmd)
                     {
-                        Tools.PrintHelpAndExit(argValueSeparator);
+                        case "?":
+                        case "/?":
+                        case "-?":
+                        case "help":
+                        case "/help":
+                        case "-help":
+                        case "--help":
+                            Tools.PrintHelpAndExit(argValueSeparator);
+                            break;
                     }
 
-                    if (cmds != null && cmds.Length > 1)
+                    if (cmds.Length > 1)
                     {
-                        var cmd = cmds[0];
                         var param = cmds[1];
 
-                        //Console.WriteLine("cmd= " + cmd);
+                        if (cmd != "-input" && cmd != "-output" && cmd != "-config")
+                        {
+                            param = param.Trim().ToLowerInvariant();
+                        }
 
-                        // to handle cs0206
                         int tempInt = -1;
                         float tempFloat = -1;
 
-                        // check params
                         switch (cmd)
                         {
                             case "-importformat":
                                 Log.Write("importformat = " + param);
 
-                                string importFormatParsed = param.ToUpper();
+                                string importFormatParsed = param.ToUpperInvariant();
 
                                 if (string.IsNullOrEmpty(importFormatParsed) ||
                                     (importFormatParsed != "LAS" && importFormatParsed != "LAZ" && importFormatParsed != "PLY") && importFormatParsed != "E57")
@@ -182,7 +215,7 @@ namespace PointCloudConverter
                             case "-exportformat":
                                 Log.Write("exportformat = " + param);
 
-                                string exportFormatParsed = param.ToUpper();
+                                string exportFormatParsed = param.ToUpperInvariant();
 
                                 // TODO check what writer interfaces are available
                                 if (string.IsNullOrEmpty(exportFormatParsed) == true)
@@ -252,9 +285,6 @@ namespace PointCloudConverter
                                     Console.ForegroundColor = ConsoleColor.Gray;
                                     Log.Write("Batch mode enabled (import whole folder)");
                                     Console.ForegroundColor = ConsoleColor.White;
-
-                                    // TODO get file extension from commandline param? but then need to set -format before input.. for now only LAS/LAZ
-                                    // TODO parse/sort args in required order, not in given order
 
                                     if (importSettings.importFormat == ImportFormat.Unknown)
                                     {
@@ -354,16 +384,19 @@ namespace PointCloudConverter
                                     }
                                     else // have filename, create output filename from it by adding extension
                                     {
-                                        // TODO use extension from selected export format, but we dont know it here yet?
-                                        param = Path.Combine(param, inputFileName);// + ".ucpc");
+                                        param = Path.Combine(param, inputFileName);
+
+                                        if (importSettings.exportFormat == ExportFormat.UCPC)
+                                            param += ".ucpc";
+                                        else if (importSettings.exportFormat == ExportFormat.PCROOT)
+                                            param += ".pcroot";
                                     }
                                 }
                                 else // have output filename
                                 {
                                     // check if target filename uses correct extension
-                                    var extension = Path.GetExtension(param).ToLower();
+                                    var extension = Path.GetExtension(param).ToLowerInvariant();
 
-                                    // FIXME cannot check version here.. otherwise args needs to be in correct order
                                     if (importSettings.exportFormat == ExportFormat.UCPC)
                                     {
                                         if (extension != ".ucpc")
@@ -397,15 +430,14 @@ namespace PointCloudConverter
 
                             case "-scale":
                                 Log.Write("scale = " + param);
-                                param = param.Replace(",", ".");
-                                bool parsedScale = float.TryParse(param, NumberStyles.Float, CultureInfo.InvariantCulture, out tempFloat);
+                                bool parsedScale = TryParseFloat(param, out tempFloat);
                                 if (parsedScale == false)
                                 {
                                     importSettings.errors.Add("Invalid scale parameter: " + param);
                                 }
                                 else // got value
                                 {
-                                    if (importSettings.scale <= 0)
+                                    if (tempFloat <= 0f)
                                     {
                                         importSettings.errors.Add("Scale must be bigger than 0 : " + param);
                                     }
@@ -668,7 +700,7 @@ namespace PointCloudConverter
                                         if (temp.Length == 3)
                                         {
                                             float xOff, yOff, zOff;
-                                            if (float.TryParse(temp[0].Trim(), out xOff) && float.TryParse(temp[1].Trim(), out yOff) && float.TryParse(temp[2].Trim(), out zOff))
+                                            if (TryParseFloat(temp[0].Trim(), out xOff) && TryParseFloat(temp[1].Trim(), out yOff) && TryParseFloat(temp[2].Trim(), out zOff))
                                             {
                                                 importSettings.manualOffsetX = -xOff;
                                                 importSettings.manualOffsetY = -yOff;
@@ -688,7 +720,7 @@ namespace PointCloudConverter
                                     }
                                     else
                                     {
-                                        importSettings.errors.Add("Invalid offset parameter (Use: min or legacy): " + param);
+                                        importSettings.errors.Add("Invalid offset parameter. Use true, false or X,Y,Z: " + param);
                                     }
                                 }
                                 else // autooffset
@@ -715,7 +747,7 @@ namespace PointCloudConverter
 
                             case "-gridsize":
                                 Log.Write("gridsize = " + param);
-                                bool gridSizeParsed = float.TryParse(param, out tempFloat);
+                                bool gridSizeParsed = TryParseFloat(param, out tempFloat);
                                 if (gridSizeParsed == false || tempFloat < 0.01f)
                                 {
                                     importSettings.errors.Add("Invalid gridsize parameter: " + param);
@@ -822,7 +854,7 @@ namespace PointCloudConverter
 
                                 if (param != "legacy" && param != "min")
                                 {
-                                    importSettings.errors.Add("Invalid offset parameter:  (Use: min or legacy)" + param);
+                                    importSettings.errors.Add("Invalid offsetmode parameter. Use min or legacy: " + param);
                                 }
                                 else
                                 {
@@ -833,7 +865,7 @@ namespace PointCloudConverter
                             case "-filter":
                                 Log.Write("filter = " + param);
 
-                                bool filterDistValue = float.TryParse(param, out tempFloat);
+                                bool filterDistValue = TryParseFloat(param, out tempFloat);
                                 if (filterDistValue == false || tempFloat <= 0f)
 
                                 {
@@ -849,9 +881,13 @@ namespace PointCloudConverter
                             case "-threadmemgb":
                                 Log.Write("threadmemgb = " + param);
 
-                                bool threadmemgb = int.TryParse(param, out tempInt);
-                                if (threadmemgb == false || tempInt <= 0f)
+                                bool threadmemgb = int.TryParse(
+                                    param,
+                                    NumberStyles.Integer,
+                                    CultureInfo.InvariantCulture,
+                                    out tempInt);
 
+                                if (!threadmemgb || tempInt <= 0)
                                 {
                                     importSettings.errors.Add("Invalid threadmemgb value (must be greater than 0) : " + param);
                                 }
@@ -889,17 +925,11 @@ namespace PointCloudConverter
                                 break;
 
                             case "-config":
-                                Log.Write("config = " + param);
-                                // we dont do anything, config is checked at start of Parse()
-                                break;
-
-                            case "?":
-                            case "/?":
-                            case "help":
-                            case "/help":
-                            case "-help":
-                            case "-?":
-                                Tools.PrintHelpAndExit(argValueSeparator);
+                                if (importSettings.errors.Count == 0)
+                                {
+                                    importSettings.errors.Add(
+                                        "-config must be used as the only argument. Nested configuration files are not supported.");
+                                }
                                 break;
 
                             default:
@@ -938,7 +968,7 @@ namespace PointCloudConverter
                         if (importSettings.exportFormat == ExportFormat.UCPC)
                         {
                             // we'll use same folder as input then
-                            if (importSettings.inputFiles != null && importSettings.inputFiles.Count > 1)
+                            if (importSettings.inputFiles != null && importSettings.inputFiles.Count > 0)
                             {
                                 importSettings.outputFile = Path.GetDirectoryName(importSettings.inputFiles[0]) + Path.DirectorySeparatorChar;
                                 importSettings.outputPath = Path.GetDirectoryName(importSettings.inputFiles[0]);
@@ -983,10 +1013,23 @@ namespace PointCloudConverter
                     // if no output folder/file defined, put in same folder as source
                     if (string.IsNullOrEmpty(importSettings.outputFile) == true)
                     {
-                        // FIXME handles v2 output only now
                         var outputFolder = Path.GetDirectoryName(importSettings.inputFiles[0]);
                         var outputFilename = Path.GetFileNameWithoutExtension(importSettings.inputFiles[0]);
-                        importSettings.outputFile = Path.Combine(outputFolder, outputFilename + ".ucpc");
+                        string extension = "";
+
+                        switch (importSettings.exportFormat)
+                        {
+                            case ExportFormat.UCPC:
+                                extension = ".ucpc";
+                                break;
+
+                            case ExportFormat.PCROOT:
+                                extension = ".pcroot";
+                                break;
+                        }
+
+                        importSettings.outputFile = Path.Combine(outputFolder, outputFilename + extension);
+
                         importSettings.outputPath = outputFolder;
                     }
                 }
@@ -999,15 +1042,22 @@ namespace PointCloudConverter
                 importSettings.errors.Add("No export format defined (Example: -exportformat" + argValueSeparator + "PCROOT)");
             }
 
+            if (importSettings.importFormat == ImportFormat.Unknown)
+            {
+                importSettings.importFormat = ImportFormat.LAS;
+                importSettings.reader = new LAZ(null);
+                Log.Write("No import format defined, using Default: " + importSettings.importFormat.ToString());
+            }
+
             // check that files are in correct format
             if (importSettings.inputFiles != null && importSettings.inputFiles.Count > 0)
             {
-                var currentExtension = importSettings.importFormat.ToString().ToLower();
+                var currentExtension = importSettings.importFormat.ToString().ToLowerInvariant();
                 bool wrongExtension = false;
 
                 for (int i = 0; i < importSettings.inputFiles.Count; i++)
                 {
-                    var ext = Path.GetExtension(importSettings.inputFiles[i]).ToLower();
+                    var ext = Path.GetExtension(importSettings.inputFiles[i]).ToLowerInvariant();
 
                     if (currentExtension == "las")
                     {
@@ -1020,6 +1070,14 @@ namespace PointCloudConverter
                     else if (currentExtension == "ply")
                     {
                         if (ext != ".ply")
+                        {
+                            wrongExtension = true;
+                            break;
+                        }
+                    }
+                    else if (currentExtension == "e57")
+                    {
+                        if (ext != ".e57")
                         {
                             wrongExtension = true;
                             break;
@@ -1060,12 +1118,12 @@ namespace PointCloudConverter
             //    //if (importSettings.gridSize)
             //}
 
-            if (importSettings.batch == true && importSettings.exportFormat == ExportFormat.UCPC && Path.GetExtension(importSettings.outputFile).ToLower() == ".ucpc")
+            if (importSettings.batch == true && importSettings.exportFormat == ExportFormat.UCPC && string.Equals(Path.GetExtension(importSettings.outputFile), ".ucpc", StringComparison.OrdinalIgnoreCase))
             {
-                importSettings.errors.Add("With batch processing whole input folder, do not set output filename - Set output folder (each .UCPP file will be saved separately)");
+                importSettings.errors.Add("With batch processing whole input folder, do not set output filename - Set output folder (each .UCPC file will be saved separately)");
             }
 
-            if (importSettings.batch == true && importSettings.exportFormat == ExportFormat.External && Path.GetExtension(importSettings.outputFile).ToLower() == ".glb")
+            if (importSettings.batch == true && importSettings.exportFormat == ExportFormat.External && string.Equals(Path.GetExtension(importSettings.outputFile), ".glb", StringComparison.OrdinalIgnoreCase))
             {
                 importSettings.errors.Add("With batch processing whole input folder, do not set output filename - Set output folder (each .GLB file will be saved separately)");
             }
@@ -1073,13 +1131,6 @@ namespace PointCloudConverter
             if (importSettings.skipPoints == true && importSettings.keepPoints == true)
             {
                 importSettings.errors.Add("Cannot have both -keep and -skip enabled");
-            }
-
-            if (importSettings.importFormat == ImportFormat.Unknown)
-            {
-                importSettings.importFormat = ImportFormat.LAS;
-                importSettings.reader = new LAZ(null);
-                Log.Write("No import format defined, using Default: " + importSettings.importFormat.ToString());
             }
 
             if (importSettings.importFormat == ImportFormat.PLY)
@@ -1105,12 +1156,12 @@ namespace PointCloudConverter
                 importSettings.errors.Add("Cannot use -classstats without importing -classification");
             }
 
-            if (importSettings.useClassStats == true && importSettings.importFormat!= ImportFormat.LAS)
+            if (importSettings.useClassStats == true && importSettings.importFormat != ImportFormat.LAS)
             {
                 importSettings.errors.Add("Can only use -classstats with LAS format");
             }
 
-            if (importSettings.useClassStats == true && importSettings.exportFormat!= ExportFormat.PCROOT)
+            if (importSettings.useClassStats == true && importSettings.exportFormat != ExportFormat.PCROOT)
             {
                 importSettings.errors.Add("Can only use -classstats with PCROOT export format");
             }
@@ -1172,5 +1223,17 @@ namespace PointCloudConverter
             // return always, but note that we might have errors
             return importSettings;
         }
-    }
-}
+
+        private static bool TryParseFloat(string value, out float result)
+        {
+            return float.TryParse(
+                value.Trim().Replace(',', '.'),
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out result)
+                && !float.IsNaN(result)
+                && !float.IsInfinity(result);
+        }
+
+    } // class
+} // namespace

@@ -429,61 +429,72 @@ namespace PointCloudConverter
             return c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
         }
 
+
         public static void PrintHelpAndExit(char argSeparator, bool waitEnter = false)
         {
             Console.ForegroundColor = ConsoleColor.Gray;
-            Console.WriteLine("Converts LAS/LAZ pointcloud files into UnityCoder PointCloud Viewer for Unity (v2 .ucpc & v3 .pct formats)");
-            Console.WriteLine("More info https://github.com/unitycoder/UnityPointCloudViewer");
-            Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine("");
-            Console.WriteLine("--- Required Parameters ---");
-            Console.ForegroundColor = ConsoleColor.Blue;
-            Console.WriteLine("-input" + argSeparator + "yourfile.laz\tInput file with relative or absolute filepath (or folder with multiple files)");
-            // TODO get list here for supported formats.. from interfaces, or from enum
-            Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine("");
-            Console.WriteLine("--- Optional parameters ---");
-            Console.ForegroundColor = ConsoleColor.Blue;
-            Console.WriteLine("-importformat" + argSeparator + "laz\tSupported import formats: LAZ, LAS)\tDefault is LAS/LAZ");
-            Console.WriteLine("-exportformat" + argSeparator + "ucpc\tSupported export formats: UCPC (v2), PCROOT (v3))\tDefault is UCPC (v2)");
-            Console.WriteLine("-output" + argSeparator + "yourfile.ucpc\t(Default is same folder as input file. For v3 you dont need to set file extension)");
-            Console.WriteLine("-rgb" + argSeparator + "true or false\tReads RGB colors\tDefault is true");
-            Console.WriteLine("-intensity" + argSeparator + "true or false\tReads Intensity as RGB color\tDefault is false");
-            Console.WriteLine("-classification" + argSeparator + "false\t\tImport classification data\tDefault is false");
-            Console.WriteLine("-offset" + argSeparator + "true or false\tAuto-offsets cloud near 0,0,0\tDefault is true");
-            Console.WriteLine("-gridsize" + argSeparator + "5\t\tGridsize in meters, splits cloud into tiles with this size. v3 only!\tDefault is 5, minimum is 0.1 (Note: values below 1 are not really tested)");
-            Console.WriteLine("-minpoints" + argSeparator + "1000\t\tIf tile has less points than this value, its discarded. Good for removing straypoints. v3 only!\tDefault is 1000");
-            Console.WriteLine("-scale" + argSeparator + "0.1\t\tScale XYZ values (You need meters inside Unity)\tDefault is off");
-            Console.WriteLine("-swap" + argSeparator + "true or false\tSwaps Z and Y values, since unity Y is up\tDefault is true");
-            Console.WriteLine("-pack" + argSeparator + "true or false\tPacks color values, improves performance in viewer (but can cause lower precision positions and colors). Requires using special packed material&shader in viewer\tDefault is false");
-            Console.WriteLine("-packmagic" + argSeparator + "64\t\tOptional packing adjustment MagicInteger. Increase this value is you have large tiles and notice precision issues with packed data\tDefault is 64");
-            Console.WriteLine("-limit" + argSeparator + "10000\t\tLoad only this many points (good for testing settings first)\tDefault is off");
-            Console.WriteLine("-skip" + argSeparator + "0\t\t\tSkip every Nth point (For reducing point count)\tDefault is off");
-            Console.WriteLine("-keep" + argSeparator + "0\t\t\tKeep only every Nth point (For reducing point count)\tDefault is off");
-            Console.WriteLine("-filter" + argSeparator + "0\t\t\tKeep only first point within this distance on world grid (In Unity units)\tDefault is off");
-            Console.WriteLine("-maxfiles" + argSeparator + "10\t\t\tFor batch processing, parse only this many files (good for testing with few files first)\tDefault is parse all found files");
-            // TODO Console.WriteLine("-decimate" + separator + "50\t\t\tRemoves 50% of the points (by skipping every x point)\tDefault is off");
-            //Console.WriteLine("-version" + argSeparator + "2\t\t2=v2 .ucpc, 3=v3 .pcroot tiles\tDefault is 2");
-            Console.WriteLine("-randomize" + argSeparator + "true\t\tRandomize point indexes, to use Dynamic resolution\tDefault is true (Always enabled for v3)");
-            Console.WriteLine("-seed" + argSeparator + "42\t\tSet random seed\tDefault is some random value");
-            Console.WriteLine("-json" + argSeparator + "false\t\tOutput console log in JSON format\tDefault is false");
-            Console.WriteLine("-customintensityrange" + argSeparator + "false\t\tUse custom intensity range (0-65535) instead of 0-255\tDefault is false");
-            Console.WriteLine("-metadata" + argSeparator + "false\t\tRead metadata from header, outputs into json file\tDefault is false");
-            Console.WriteLine("-metadataonly" + argSeparator + "false\t\tRead metadata only (dont process points)\tDefault is false");
-            Console.WriteLine("-averagetimestamp" + argSeparator + "false\t\tGet Average timestamp per Tile\tDefault is false");
-            Console.WriteLine("-checkoverlap" + argSeparator + "false\t\tCalculate overlapping tiles\tDefault is false");
-            Console.WriteLine("-config" + argSeparator + "filename\t\tLoad arguments from text file (easier to handle separate settings for different projects)");
-            Console.WriteLine("-usegrid" + argSeparator + "true\t\tSplits point cloud to grid (multiple files). Required for V3 format (automatically enabled if its off). \tDefault is true for v3");
-            Console.WriteLine("-offsetmode" + argSeparator + "min\t\tGet auto-offset bounds, min=min from all bounds, legacy=first cloud min bound\tDefault is min");
-            Console.WriteLine("-srgb" + argSeparator + "false\t\tConvert raw sRGB values to Linear RGB\tDefault is false, enable this is your model seems too bright");
-            Console.WriteLine("-threadmemgb" + argSeparator + "4\t\tLimit maximum memory usage per thread (PCROOT only)\tDefault is maximum available Per Thread");
-            Console.WriteLine("-classstats" + argSeparator + "false\t\tGather classification stats per tile");
+            Console.WriteLine("Converts LAS/LAZ, PLY and E57 point clouds for UnityCoder PointCloud Viewer (v2 .ucpc; v3 .pcroot + .pct tiles).");
+            Console.WriteLine("More info: https://github.com/unitycoder/UnityPointCloudViewer");
+            Console.WriteLine("Usage: LasConverter.exe -input" + argSeparator + "yourfile.laz [options]");
+            Console.WriteLine("Boolean arguments accept true or false. Values shown are examples.");
 
+            Console.ForegroundColor = ConsoleColor.Green;
             Console.WriteLine("");
-            Console.WriteLine("? /? -? help -help /help");
-            Console.ForegroundColor = ConsoleColor.White;
-            if (waitEnter == true) Console.ReadLine();
-            Environment.Exit((int)ExitCode.Cancelled);
+            Console.WriteLine("--- Input and output ---");
+            Console.ForegroundColor = ConsoleColor.Blue;
+            Console.WriteLine("-input" + argSeparator + "yourfile.laz\tInput file or folder (relative or absolute path). For folders, specify the import format first. Required.");
+            Console.WriteLine("-importformat" + argSeparator + "las\tInput format: LAS/LAZ, PLY or E57. Either las or laz selects the LAS/LAZ reader. Default: LAS/LAZ.");
+            Console.WriteLine("-exportformat" + argSeparator + "ucpc\tOutput format: UCPC (v2), PCROOT (v3), or a supported format provided by an installed writer plugin. Default: UCPC (v2).");
+            Console.WriteLine("-output" + argSeparator + "yourfile.ucpc\tOutput filename or existing folder, depending on the format. For PCROOT, use an explicit output filename, e.g. cloud.pcroot. Default: Same folder as input for single-file UCPC.");
+            Console.WriteLine("-maxfiles" + argSeparator + "10\tProcess at most this many input files. Values of 0 or less mean no limit. Default: All files.");
+
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("");
+            Console.WriteLine("--- Position and coordinate settings ---");
+            Console.ForegroundColor = ConsoleColor.Blue;
+            Console.WriteLine("-offset" + argSeparator + "true\tAutomatically offset coordinates near the origin. Use false to disable, or specify an explicit origin as X,Y,Z (e.g. 10,-123,0). Default: true.");
+            Console.WriteLine("-offsetmode" + argSeparator + "min\tAuto-offset mode: min uses the minimum bounds across all input clouds; legacy uses the first cloud minimum bounds. Default: min.");
+            Console.WriteLine("-scale" + argSeparator + "0.1\tScale XYZ coordinates by a positive factor. Default: Off.");
+            Console.WriteLine("-swap" + argSeparator + "true\tSwap Y and Z axes (Unity uses Y as up). Default: true.");
+            Console.WriteLine("-invertx" + argSeparator + "true\tInvert the X axis.");
+            Console.WriteLine("-invertz" + argSeparator + "true\tInvert the Z axis.");
+
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("");
+            Console.WriteLine("--- Colors and classification ---");
+            Console.ForegroundColor = ConsoleColor.Blue;
+            Console.WriteLine("-rgb" + argSeparator + "true\tImport RGB colors. Default: true.");
+            Console.WriteLine("-intensity" + argSeparator + "false\tImport intensity data (can be used as grayscale color). Default: false.");
+            Console.WriteLine("-classification" + argSeparator + "false\tImport classification data. Default: false.");
+            Console.WriteLine("-customintensityrange" + argSeparator + "false\tUse the 0-65535 intensity range instead of 0-255. Cannot be combined with detectintensityrange=true. Default: false.");
+            Console.WriteLine("-detectintensityrange" + argSeparator + "true\tAutomatically detect the intensity range. Cannot be combined with customintensityrange=true.");
+            Console.WriteLine("-srgb" + argSeparator + "false\tConvert source sRGB colors to linear RGB. Try enabling if colors look too bright. Default: false.");
+            Console.WriteLine("-pack" + argSeparator + "true\tPack color data for the compatible packed viewer shader. May reduce position and color precision. PLY does not support packing. Default: false.");
+            Console.WriteLine("-packmagic" + argSeparator + "64\tPacking adjustment value (integer, minimum 1). Adjust if packed data has precision issues. Default: 64.");
+            Console.WriteLine("-classstats" + argSeparator + "true\tGather classification statistics per tile. Requires LAS/LAZ input, PCROOT output and classification=true.");
+
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("");
+            Console.WriteLine("--- Tiling (v3 PCROOT) ---");
+            Console.ForegroundColor = ConsoleColor.Blue;
+            Console.WriteLine("-gridsize" + argSeparator + "5\tTile size in meters; minimum 0.01. Sizes below 1 meter have not been extensively tested. Default: 5.");
+            Console.WriteLine("-minpoints" + argSeparator + "1000\tDiscard tiles with fewer points than this integer (minimum 1). Default: 1000.");
+            Console.WriteLine("-usegrid" + argSeparator + "true\tSplit into grid tiles. Required for PCROOT; automatically enabled for this format even if set to false. Default: Enabled for PCROOT.");
+            Console.WriteLine("-averagetimestamp" + argSeparator + "false\tCalculate the average timestamp for each tile. Default: false.");
+            Console.WriteLine("-checkoverlap" + argSeparator + "false\tCalculate overlapping tiles. Default: false.");
+
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("");
+            Console.WriteLine("--- Point selection and ordering ---");
+            Console.ForegroundColor = ConsoleColor.Blue;
+            Console.WriteLine("-limit" + argSeparator + "10000\tLimit the number of points read (positive integer). Default: Off.");
+            Console.WriteLine("-skip" + argSeparator + "2\tSkip every Nth point (integer N >= 2). Cannot be combined with keep. Default: Off.");
+            Console.WriteLine("-keep" + argSeparator + "10\tKeep only every Nth point (integer N >= 2). Cannot be combined with skip. Default: Off.");
+            Console.WriteLine("-filter" + argSeparator + "0.1\tKeep the first point in each world-grid cell of the specified positive size (Unity units). Default: Off.");
+            Console.WriteLine("-randomize" + argSeparator + "true\tRandomize point order for dynamic resolution in the viewer. Recommended for v3; false is also accepted. Default: true.");
+            Console.WriteLine("-seed" + argSeparator + "42\tSet the integer random seed. Default: Random seed.");
+
+            Console.ForegroundColor = ConsoleColor.Green;
         }
 
         // lookuptable: converts byte 0-255 into float 0-1f
